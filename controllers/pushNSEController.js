@@ -30,6 +30,14 @@ export const pushToNSE = async (req, res) => {
       });
     }
 
+    if (!user.clientCode || !user.clientCode.trim()) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Cannot push data to NSE. Client Code (UCC) is missing. Please ensure the client has been registered in SharePro / Client Master first.",
+      });
+    }
+
     nseConfig = await NseConfig.findOne().select("+password");
 
     if (
@@ -222,17 +230,17 @@ export const pushToNSE = async (req, res) => {
       ccdDtReg: "",
       ccdSegInd: segCode,
       ccdDob: formatDate(user.dateOfBirth),
-      ccdAddLine1: user.address?.addressLine1 || "",
-      ccdAddLine2: user.address?.addressLine2 || "",
-      ccdAddLine3: user.address?.addressLine3 || "",
+      ccdAddLine1: (user.address?.addressLine1 || "").replace(/[#;%&\\]/g, " ").replace(/\s+/g, " ").trim(),
+      ccdAddLine2: (user.address?.addressLine2 || "").replace(/[#;%&\\]/g, " ").replace(/\s+/g, " ").trim(),
+      ccdAddLine3: (user.address?.addressLine3 || "").replace(/[#;%&\\]/g, " ").replace(/\s+/g, " ").trim(),
       ccdAddCity: user.address?.city || "",
       ccdAddState: nseState.stateCode,
       ccdAddCountry: nseCountry,
       ccdPinCode: user.address?.pincode || "",
       ccdTelIsd: "",
       ccdTelStd: "",
-      ccdMobile: user.mobileNumber || "",
-      ccdEmail: user.email || "",
+      ccdMobile: user.mobileNumber ? String(user.mobileNumber).replace(/\D/g, "").slice(-10) : "",
+      ccdEmail: (user.email || "").trim(),
       ccdProofType: "",
       ccdProofNo: "",
       ccdIssPlcProof: "",
@@ -258,8 +266,8 @@ export const pushToNSE = async (req, res) => {
       ccdIpv: "Y",
       ccdUccCd: "",
       ccdRelationship: "",
-      ccdTvFlag: "",
-      ccdFacilityType: "",
+      ccdTvFlag: (user.mobileNumber || user.email) ? "Y" : "N",
+      ccdFacilityType: (user.mobileNumber && user.email) ? "3" : (user.mobileNumber ? "1" : (user.email ? "2" : "")),
       ccdCin: "",
       ccdCltStatus: "A",
       ccdCltStatusReason: "",

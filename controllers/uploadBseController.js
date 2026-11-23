@@ -27,6 +27,14 @@ export const uploadBse = async (req, res) => {
       });
     }
 
+    if (!user.clientCode || !user.clientCode.trim()) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Cannot push data to BSE. Client Code (UCC) is missing. Please ensure the client has been registered in SharePro / Client Master first.",
+      });
+    }
+
     // Fetch BSE Exchange Config from Database
     const bseExchangeConfig = await BseExchangeConfig.findOne().sort({ createdAt: -1 });
 
@@ -131,6 +139,35 @@ export const uploadBse = async (req, res) => {
       bseNetWorthDate = `${day}/${month}/${year}`;
     }
 
+    // Helper to sanitize and format address for BSE UCC V5
+    const cleanBseText = (val) => {
+      if (!val) return "";
+      return String(val)
+        .replace(/[#;%&\\]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    };
+
+    let bseAddr1 = cleanBseText(user?.address?.addressLine1);
+    let bseAddr2 = cleanBseText(user?.address?.addressLine2);
+
+    // If Address Line 2 is missing/empty, split Address Line 1 or fallback to city/landmark so ADDRESS2 is NEVER empty
+    if (!bseAddr2 || bseAddr2.length < 2) {
+      if (bseAddr1.length > 25) {
+        const words = bseAddr1.split(" ");
+        const mid = Math.ceil(words.length / 2);
+        bseAddr1 = words.slice(0, mid).join(" ");
+        bseAddr2 = words.slice(mid).join(" ");
+      } else {
+        bseAddr2 = cleanBseText(user?.address?.city || user?.address?.state || "NOT APPLICABLE");
+      }
+    }
+
+    const bseCity = cleanBseText(user?.address?.city || "").toUpperCase().substring(0, 50);
+    const bseState = cleanBseText(user?.address?.state || "").toUpperCase().substring(0, 50);
+    const bseCountry = (cleanBseText(user?.address?.country) || "INDIA").toUpperCase();
+    const bsePincode = String(user?.address?.pincode || "").replace(/\D/g, "").slice(0, 6);
+
     // Build payload according to official BSE UCC REST API V5 specification
     requestPayload = {
       CLIENTDETAILS_V5: [
@@ -143,13 +180,13 @@ export const uploadBse = async (req, res) => {
           PANNO: user?.PAN || "",
           POLITICALEXPERSON: "N", // Exact field name from BSE Doc
 
-          ADDRESS1: (user?.address?.addressLine1 || "").substring(0, 150),
+          ADDRESS1: bseAddr1.substring(0, 150),
           PERMNEQUALCORP: "Y",
-          ADDRESS2: (user?.address?.addressLine2 || "").substring(0, 150),
-          COUNTRY: user?.address?.country,
-          STATE: user?.address?.state,
-          CITY: user?.address?.city,
-          PINCODE: user?.address?.pincode || "",
+          ADDRESS2: bseAddr2.substring(0, 150),
+          COUNTRY: bseCountry,
+          STATE: bseState,
+          CITY: bseCity,
+          PINCODE: bsePincode,
           // Type of Service (1=SMS,2=Email,3=Both,4=None)
           TYPEOFSERVICE: "3",
           CONTACTDETAILS: "2",
@@ -229,10 +266,10 @@ export const uploadBse = async (req, res) => {
           DATEOFPOAFORSECURITY: user?.ddpiConcent?.transfer_of_security
                                 ? formatDate(user?.digitalSignatureContract?.signedTime)
                                 : null,
-          PERCOUNTRY: user?.address?.country,
-          PERSTATE: user?.address?.state,
-          PERCITY: user?.address?.city,
-          PERPINCODE: user?.address?.pincode,
+          PERCOUNTRY: bseCountry,
+          PERSTATE: bseState,
+          PERCITY: bseCity,
+          PERPINCODE: bsePincode,
           CURRENCYCPCODE: null,
           CURRENCYCMID: null,
           ENROLLMENTNUMBER: null,

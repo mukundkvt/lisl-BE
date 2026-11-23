@@ -46,7 +46,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const app = express();
 dotenv.config();
-
+import dns from "node:dns/promises";
+dns.setServers(["8.8.8.8"]);
 //Cors policy
 app.use(cors());
 
