@@ -189,10 +189,14 @@ export const pushToBSE_MFI = async (req, res) => {
     const nom2IsMinor = isNomineeMinor(nominee2);
     const nom3IsMinor = isNomineeMinor(nominee3);
 
-    // Helper to clean and sanitize input
+    // Helper to clean and sanitize input — removes pipes and special chars rejected by BSE MF Star
     const clean = (val, maxLength = 0) => {
       if (!val && val !== 0) return "";
-      let str = String(val).trim().replace(/\|/g, " "); // Remove pipes
+      let str = String(val)
+        .trim()
+        .replace(/[|#;%&\\]/g, " ") // Remove pipes and other special chars
+        .replace(/\s+/g, " ")
+        .trim();
       if (maxLength > 0 && str.length > maxLength) {
         str = str.substring(0, maxLength);
       }

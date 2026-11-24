@@ -121,15 +121,53 @@ export const pushToSharePro = async (req, res) => {
 
     const nominee3IsMinor = hasNominee3 && !!nominee3?.guardian?.name;
 
+    // Helper: remove special characters not accepted by SharePro
+    const cleanSpText = (val) => {
+      if (!val) return "";
+      return String(val)
+        .replace(/[#;%&\\]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    };
+
+    // Helper: remove special characters and care-of prefixes for addresses
+    const cleanSpAddr = (val) => {
+      if (!val) return "";
+      return String(val)
+        .replace(/^(S\/O|C\/O|D\/O|W\/O|H\/O|F\/O|M\/O)[:\s]+[^,\n]*(,\s*)?/i, "")
+        .replace(/[#;%&\\]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    };
+
+    // Helper: Map Nominee Identity Type to SharePro code (C=PAN, E=Aadhaar, P=Passport, D=DL, V=Voter ID)
+    const getShareProNomineeIdType = (nom) => {
+      if (!nom) return "";
+      const idType = String(nom.identityType || "").toUpperCase();
+      const idNo = String(nom.identityNumber || nom.panNumber || nom.idProof || "").trim();
+      if (idType.includes("PAN") || /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/i.test(idNo)) return "C";
+      if (idType.includes("AADHAAR") || idType.includes("ADHAAR") || idType.includes("UID") || /^\d{12}$/.test(idNo)) return "E";
+      if (idType.includes("PASSPORT")) return "P";
+      if (idType.includes("DRIVING") || idType.includes("LICENSE") || idType.includes("DL")) return "D";
+      if (idType.includes("VOTER")) return "V";
+      return idNo ? "C" : "";
+    };
+
+    // Helper: Resolve Nominee's own ID Number (PAN, Aadhaar, etc.)
+    const getShareProNomineeIdNumber = (nom) => {
+      if (!nom) return "";
+      return String(nom.identityNumber || nom.panNumber || nom.idProof || "").trim().toUpperCase();
+    };
+
     payload = {
       key: process.env.SHARE_PRO_API_KEY,
       cUcc: user.clientCode || "",
-      cClientName: user.name?.fullName,
+      cClientName: cleanSpText(user.name?.fullName || ""),
       dBirth_Date: user.dateOfBirth.toISOString().split("T")[0],
       cGender: user.gender?.slice(0, 1).toUpperCase(),
       cMaritalStatus: user.maritalStatus === "married" ? "01" : "02",
-      cFatherNm: user.fatherName?.fullName || "",
-      cMotherNm: user.motherName?.fullName || "",
+      cFatherNm: cleanSpText(user.fatherName?.fullName || ""),
+      cMotherNm: cleanSpText(user.motherName?.fullName || ""),
       cPan_No: user.PAN || "",
       cAadhaar: user.aadhaar_number || "",
       cNationality: "01", // Indian
@@ -149,19 +187,19 @@ export const pushToSharePro = async (req, res) => {
       dDLExpDate: "",
       cPhotoIdPrf: proofType,
       cAddPrf: proofType,
-      cAdd1: user.address?.addressLine1 || "",
-      cAdd2: user.address?.addressLine2 || "",
-      cAdd3: user.address?.addressLine3 || "",
-      cCity: user.address?.city || "",
+      cAdd1: cleanSpAddr(user.address?.addressLine1 || ""),
+      cAdd2: cleanSpAddr(user.address?.addressLine2 || ""),
+      cAdd3: cleanSpAddr(user.address?.addressLine3 || ""),
+      cCity: cleanSpText(user.address?.city || ""),
       cPin: user.address?.pincode || "",
       cStateCd: user.address?.stateCode || "",
       cCountry: "India",
       cPhone: "",
       cFax: "",
-      cResAdd1: user.address?.addressLine1 || "",
-      cResAdd2: user.address?.addressLine2 || "",
-      cResAdd3: user.address?.addressLine3 || "",
-      cResCity: user.address?.city || "",
+      cResAdd1: cleanSpAddr(user.address?.addressLine1 || ""),
+      cResAdd2: cleanSpAddr(user.address?.addressLine2 || ""),
+      cResAdd3: cleanSpAddr(user.address?.addressLine3 || ""),
+      cResCity: cleanSpText(user.address?.city || ""),
       cResPin: user.address?.pincode || "",
       cResStateCd: user.address?.stateCode || "",
       cResCountry: "India",
@@ -313,23 +351,22 @@ export const pushToSharePro = async (req, res) => {
         ? new Date().toISOString().split("T")[0]
         : "",
       Nominee1_Prefix: "",
-      Nominee1_Descr: hasNominee1 ? nominee1.name || "" : "",
+      Nominee1_Descr: hasNominee1 ? cleanSpText(nominee1.name || "") : "",
       Nominee1_Percent: hasNominee1 ? nominee1.sharePercentage || "100.00" : "",
-      Nominee1_Relation: hasNominee1 ? nominee1.relation || "" : "",
-      Nominee1_Add1: hasNominee1 ? user.address?.addressLine1 || "" : "",
-      Nominee1_Add2: hasNominee1 ? user.address?.addressLine2 || "" : "",
-      Nominee1_Add3: hasNominee1 ? user.address?.addressLine3 || "" : "",
-      Nominee1_City: hasNominee1 ? user.address?.city || "" : "",
-      Nominee1_Pincode: hasNominee1 ? user.address?.pincode || "" : "",
-      Nominee1_State: hasNominee1 ? user.address?.stateCode || "" : "",
+      Nominee1_Relation: hasNominee1 ? cleanSpText(nominee1.relation || "") : "",
+      Nominee1_Add1: hasNominee1 ? cleanSpAddr(nominee1.address?.addressLine1 || user.address?.addressLine1 || "") : "",
+      Nominee1_Add2: hasNominee1 ? cleanSpAddr(nominee1.address?.addressLine2 || user.address?.addressLine2 || "") : "",
+      Nominee1_Add3: hasNominee1 ? cleanSpAddr(nominee1.address?.addressLine3 || user.address?.addressLine3 || "") : "",
+      Nominee1_City: hasNominee1 ? cleanSpText(nominee1.address?.city || user.address?.city || "") : "",
+      Nominee1_Pincode: hasNominee1 ? String(nominee1.address?.pincode || user.address?.pincode || "").replace(/\D/g, "").slice(0, 6) : "",
+      Nominee1_State: hasNominee1 ? (nominee1.address?.stateCode || user.address?.stateCode || "") : "",
       Nominee1_Country: hasNominee1 ? "IN" : "",
-      Nominee1_Mobile: hasNominee1 ? user.mobileNumber?.toString() || "" : "",
+      Nominee1_Mobile: hasNominee1 ? String(nominee1.mobile || user.mobileNumber || "").replace(/\D/g, "").slice(-10) : "",
       Nominee1_Phone: "",
-      Nominee1_Email: hasNominee1 ? user.email || "" : "",
-      Nominee1_IdType: hasNominee1 ? (user.PAN ? "C" : "E") : "",
-      Nominee1_IdNumber: hasNominee1
-        ? user.PAN || user.aadhaar_number || ""
-        : "",
+      Nominee1_Email: hasNominee1 ? cleanSpText(nominee1.email || user.email || "") : "",
+      // Nominee's own PAN/Aadhaar — NOT the client's PAN
+      Nominee1_IdType: hasNominee1 ? getShareProNomineeIdType(nominee1) : "",
+      Nominee1_IdNumber: hasNominee1 ? getShareProNomineeIdNumber(nominee1) : "",
       Nominee1_IsMinor: nominee1IsMinor ? "1" : "0",
       Nominee1_MinorDOB: nominee1IsMinor
         ? `${nominee1.dob.year}-${nominee1.dob.month}-${nominee1.dob.day}`
@@ -354,23 +391,22 @@ export const pushToSharePro = async (req, res) => {
         ? new Date().toISOString().split("T")[0]
         : "",
       Nominee2_Prefix: "",
-      Nominee2_Descr: hasNominee2 ? nominee2.name || "" : "",
+      Nominee2_Descr: hasNominee2 ? cleanSpText(nominee2.name || "") : "",
       Nominee2_Percent: hasNominee2 ? nominee2.sharePercentage || "" : "",
-      Nominee2_Relation: hasNominee2 ? nominee2.relation || "" : "",
-      Nominee2_Add1: hasNominee2 ? user.address?.addressLine1 || "" : "",
-      Nominee2_Add2: hasNominee2 ? user.address?.addressLine2 || "" : "",
-      Nominee2_Add3: hasNominee2 ? user.address?.addressLine3 || "" : "",
-      Nominee2_City: hasNominee2 ? user.address?.city || "" : "",
-      Nominee2_Pincode: hasNominee2 ? user.address?.pincode || "" : "",
-      Nominee2_State: hasNominee2 ? user.address?.stateCode || "" : "",
+      Nominee2_Relation: hasNominee2 ? cleanSpText(nominee2.relation || "") : "",
+      Nominee2_Add1: hasNominee2 ? cleanSpAddr(nominee2.address?.addressLine1 || user.address?.addressLine1 || "") : "",
+      Nominee2_Add2: hasNominee2 ? cleanSpAddr(nominee2.address?.addressLine2 || user.address?.addressLine2 || "") : "",
+      Nominee2_Add3: hasNominee2 ? cleanSpAddr(nominee2.address?.addressLine3 || user.address?.addressLine3 || "") : "",
+      Nominee2_City: hasNominee2 ? cleanSpText(nominee2.address?.city || user.address?.city || "") : "",
+      Nominee2_Pincode: hasNominee2 ? String(nominee2.address?.pincode || user.address?.pincode || "").replace(/\D/g, "").slice(0, 6) : "",
+      Nominee2_State: hasNominee2 ? (nominee2.address?.stateCode || user.address?.stateCode || "") : "",
       Nominee2_Country: hasNominee2 ? "IN" : "",
-      Nominee2_Mobile: hasNominee2 ? user.mobileNumber?.toString() || "" : "",
+      Nominee2_Mobile: hasNominee2 ? String(nominee2.mobile || user.mobileNumber || "").replace(/\D/g, "").slice(-10) : "",
       Nominee2_Phone: "",
-      Nominee2_Email: hasNominee2 ? user.email || "" : "",
-      Nominee2_IdType: hasNominee2 ? (user.PAN ? "C" : "E") : "",
-      Nominee2_IdNumber: hasNominee2
-        ? user.PAN || user.aadhaar_number || ""
-        : "",
+      Nominee2_Email: hasNominee2 ? cleanSpText(nominee2.email || user.email || "") : "",
+      // Nominee's own PAN/Aadhaar — NOT the client's PAN
+      Nominee2_IdType: hasNominee2 ? getShareProNomineeIdType(nominee2) : "",
+      Nominee2_IdNumber: hasNominee2 ? getShareProNomineeIdNumber(nominee2) : "",
       Nominee2_IsMinor: nominee2IsMinor ? "1" : "0",
       Nominee2_MinorDOB: nominee2IsMinor
         ? `${nominee2.dob.year}-${nominee2.dob.month}-${nominee2.dob.day}`
@@ -396,23 +432,22 @@ export const pushToSharePro = async (req, res) => {
         ? new Date().toISOString().split("T")[0]
         : "",
       Nominee3_Prefix: "",
-      Nominee3_Descr: hasNominee3 ? nominee3?.name || "" : "",
+      Nominee3_Descr: hasNominee3 ? cleanSpText(nominee3?.name || "") : "",
       Nominee3_Percent: hasNominee3 ? nominee3?.sharePercentage || "" : "",
-      Nominee3_Relation: hasNominee3 ? nominee3?.relation || "" : "",
-      Nominee3_Add1: hasNominee3 ? user.address?.addressLine1 || "" : "",
-      Nominee3_Add2: hasNominee3 ? user.address?.addressLine2 || "" : "",
-      Nominee3_Add3: hasNominee3 ? user.address?.addressLine3 || "" : "",
-      Nominee3_City: hasNominee3 ? user.address?.city || "" : "",
-      Nominee3_Pincode: hasNominee3 ? user.address?.pincode || "" : "",
-      Nominee3_State: hasNominee3 ? user.address?.stateCode || "" : "",
+      Nominee3_Relation: hasNominee3 ? cleanSpText(nominee3?.relation || "") : "",
+      Nominee3_Add1: hasNominee3 ? cleanSpAddr(nominee3?.address?.addressLine1 || user.address?.addressLine1 || "") : "",
+      Nominee3_Add2: hasNominee3 ? cleanSpAddr(nominee3?.address?.addressLine2 || user.address?.addressLine2 || "") : "",
+      Nominee3_Add3: hasNominee3 ? cleanSpAddr(nominee3?.address?.addressLine3 || user.address?.addressLine3 || "") : "",
+      Nominee3_City: hasNominee3 ? cleanSpText(nominee3?.address?.city || user.address?.city || "") : "",
+      Nominee3_Pincode: hasNominee3 ? String(nominee3?.address?.pincode || user.address?.pincode || "").replace(/\D/g, "").slice(0, 6) : "",
+      Nominee3_State: hasNominee3 ? (nominee3?.address?.stateCode || user.address?.stateCode || "") : "",
       Nominee3_Country: hasNominee3 ? "IN" : "",
-      Nominee3_Mobile: hasNominee3 ? user.mobileNumber?.toString() || "" : "",
+      Nominee3_Mobile: hasNominee3 ? String(nominee3?.mobile || user.mobileNumber || "").replace(/\D/g, "").slice(-10) : "",
       Nominee3_Phone: "",
-      Nominee3_Email: hasNominee3 ? user.email || "" : "",
-      Nominee3_IdType: hasNominee3 ? (user.PAN ? "C" : "E") : "",
-      Nominee3_IdNumber: hasNominee3
-        ? user.PAN || user.aadhaar_number || ""
-        : "",
+      Nominee3_Email: hasNominee3 ? cleanSpText(nominee3?.email || user.email || "") : "",
+      // Nominee's own PAN/Aadhaar — NOT the client's PAN
+      Nominee3_IdType: hasNominee3 ? getShareProNomineeIdType(nominee3) : "",
+      Nominee3_IdNumber: hasNominee3 ? getShareProNomineeIdNumber(nominee3) : "",
       Nominee3_IsMinor: nominee3IsMinor ? "1" : "0",
       Nominee3_MinorDOB: nominee3IsMinor
         ? `${nominee3?.dob.year}-${nominee3?.dob.month}-${nominee3?.dob.day}`

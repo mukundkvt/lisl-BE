@@ -273,6 +273,25 @@ export const pushKRA = async (req, res) => {
       kycMode = "";
     }
 
+    // Helper: remove special characters not accepted by KRA (CAMS) API
+    const cleanKraText = (val) => {
+      if (!val) return "";
+      return String(val)
+        .replace(/[#;%&\\]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    };
+
+    // Helper: remove special characters and care-of prefixes for addresses in KRA
+    const cleanKraAddr = (val) => {
+      if (!val) return "";
+      return String(val)
+        .replace(/^(S\/O|C\/O|D\/O|W\/O|H\/O|F\/O|M\/O)[:\s]+[^,\n]*(,\s*)?/i, "")
+        .replace(/[#;%&\\]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    };
+
     payload = {
       uploadType: uploadType,
       pan: user.PAN,
@@ -285,26 +304,26 @@ export const pushKRA = async (req, res) => {
           ? String(user.addressProof.number).slice(-4)
           : "",
       applicantTile: user.prefix || "Mr",
-      applicantFirstName: user.name?.firstName || "",
-      applicantMiddleName: user.name?.middleName || "",
-      applicantLastName: user.name?.lastName || "",
+      applicantFirstName: cleanKraText(user.name?.firstName || ""),
+      applicantMiddleName: cleanKraText(user.name?.middleName || ""),
+      applicantLastName: cleanKraText(user.name?.lastName || ""),
       relationship: "F",
       fatherTitle: "Mr",
-      fatherFirstName: user.fatherName?.firstName || "",
-      fatherMiddleName: user.fatherName?.middleName || "",
-      fatherLastName: user.fatherName?.lastName || "",
+      fatherFirstName: cleanKraText(user.fatherName?.firstName || ""),
+      fatherMiddleName: cleanKraText(user.fatherName?.middleName || ""),
+      fatherLastName: cleanKraText(user.fatherName?.lastName || ""),
 
       // Mother details (optional)
       motherTitle: user.motherName?.firstName ? "Mrs" : "",
-      motherFirstName: user.motherName?.firstName || "",
-      motherMiddleName: user.motherName?.middleName || "",
-      motherLastName: user.motherName?.lastName || "",
+      motherFirstName: cleanKraText(user.motherName?.firstName || ""),
+      motherMiddleName: cleanKraText(user.motherName?.middleName || ""),
+      motherLastName: cleanKraText(user.motherName?.lastName || ""),
       maidenTitle: user.gender === "female" ? "Miss" : "",
       maidenFirstName:
-        user.gender === "female" ? user.name?.firstName || "" : "",
+        user.gender === "female" ? cleanKraText(user.name?.firstName || "") : "",
       maidenMiddleName:
-        user.gender === "female" ? user.name?.middleName || "" : "",
-      maidenLastName: user.gender === "female" ? user.name?.lastName || "" : "",
+        user.gender === "female" ? cleanKraText(user.name?.middleName || "") : "",
+      maidenLastName: user.gender === "female" ? cleanKraText(user.name?.lastName || "") : "",
 
       gender: user.gender === "female" ? "F" : "M",
       maritalStatus: user.maritalStatus === "married" ? "01" : "02",
@@ -328,12 +347,12 @@ export const pushKRA = async (req, res) => {
       idProofIdentityNo: user.addressProof?.number || user.aadhaar_number || "",
       applicantKycNo: "",
       aaplicantKycAccType: "01",
-      commAddress1: (user.address?.addressLine1 || "").substring(0, 55),
-      commAddress2: (user.address?.addressLine2 || "").substring(0, 55),
-      commAddress3: (user.address?.addressLine3 || "").substring(0, 55),
+      commAddress1: cleanKraAddr(user.address?.addressLine1 || "").substring(0, 55),
+      commAddress2: cleanKraAddr(user.address?.addressLine2 || "").substring(0, 55),
+      commAddress3: cleanKraAddr(user.address?.addressLine3 || "").substring(0, 55),
       commpincode: user.address?.pincode || "",
-      commCity: (user.address?.city || "").substring(0, 40),
-      commDistrict: (user.address?.city || "").substring(0, 100),
+      commCity: cleanKraText(user.address?.city || "").substring(0, 40),
+      commDistrict: cleanKraText(user.address?.city || "").substring(0, 100),
       commState: getKraStateCode(user.address?.stateCode || user.address?.state),
       commCountry: getKraCountryCode(user.address?.countryCode || user.address?.country),
       commTellNoOffCode: "",
@@ -360,12 +379,12 @@ export const pushKRA = async (req, res) => {
                   : "33",
       commIdentityNo: user.addressProof?.number || user.aadhaar_number || "",
       commAddressProofExpirydate: "",
-      perAddress1: (user.address?.addressLine1 || "").substring(0, 55),
-      perAddress2: (user.address?.addressLine2 || "").substring(0, 55),
-      perAddress3: (user.address?.addressLine3 || "").substring(0, 55),
+      perAddress1: cleanKraAddr(user.address?.addressLine1 || "").substring(0, 55),
+      perAddress2: cleanKraAddr(user.address?.addressLine2 || "").substring(0, 55),
+      perAddress3: cleanKraAddr(user.address?.addressLine3 || "").substring(0, 55),
       perPincode: user.address?.pincode || "",
-      perCity: (user.address?.city || "").substring(0, 40),
-      perDistrict: (user.address?.city || "").substring(0, 100),
+      perCity: cleanKraText(user.address?.city || "").substring(0, 40),
+      perDistrict: cleanKraText(user.address?.city || "").substring(0, 100),
       perState: getKraStateCode(user.address?.stateCode || user.address?.state),
       perCountry: getKraCountryCode(user.address?.countryCode || user.address?.country),
       perAddressProof:

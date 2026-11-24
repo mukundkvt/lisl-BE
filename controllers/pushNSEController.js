@@ -206,17 +206,28 @@ export const pushToNSE = async (req, res) => {
     const nseState = mapStateToNSE(user.address?.state, user.address?.stateCode);
     const nseCountry = mapCountryToNSE(user.address?.country, user.address?.countryCode);
 
+    const cleanNseText = (val) => String(val || "")
+      .replace(/[#;%&\\]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const cleanNseAddr = (val) => String(val || "")
+      .replace(/^(S\/O|C\/O|D\/O|W\/O|H\/O|F\/O|M\/O)[:\s]+[^,\n]*(,\s*)?/i, "")
+      .replace(/[#;%&\\]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
     const buildRequestEntry = (segCode) => ({
       ccdMemCd: "12817",
       ccdAcctType: "CLIENT",
       ccdOptForUpi: segCode === "C" ? "N" : "NA",
       ccdCd: user.clientCode || "",
-      ccdName: user.name?.fullName || "",
+      ccdName: cleanNseText(user.name?.fullName || ""),
       ccdCategory: "1",
       ccdTelNo: "",
       ccdAgrDt: currentDate,
       ccdPanNo: user.PAN || "",
-      ccdBankName: user.bank_account_details?.bank_name || "",
+      ccdBankName: cleanNseText(user.bank_account_details?.bank_name || ""),
       ccdBankIfsc: user.bank_account_details?.ifsc_code || "",
       ccdBankAcctNo: user.bank_account_details?.account_number || "",
       ccdPriSecBnk: "P",
@@ -230,9 +241,9 @@ export const pushToNSE = async (req, res) => {
       ccdDtReg: "",
       ccdSegInd: segCode,
       ccdDob: formatDate(user.dateOfBirth),
-      ccdAddLine1: (user.address?.addressLine1 || "").replace(/[#;%&\\]/g, " ").replace(/\s+/g, " ").trim(),
-      ccdAddLine2: (user.address?.addressLine2 || "").replace(/[#;%&\\]/g, " ").replace(/\s+/g, " ").trim(),
-      ccdAddLine3: (user.address?.addressLine3 || "").replace(/[#;%&\\]/g, " ").replace(/\s+/g, " ").trim(),
+      ccdAddLine1: cleanNseAddr(user.address?.addressLine1 || ""),
+      ccdAddLine2: cleanNseAddr(user.address?.addressLine2 || ""),
+      ccdAddLine3: cleanNseAddr(user.address?.addressLine3 || ""),
       ccdAddCity: user.address?.city || "",
       ccdAddState: nseState.stateCode,
       ccdAddCountry: nseCountry,

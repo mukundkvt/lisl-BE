@@ -20,14 +20,20 @@ export const formatDateDDMMYYYY = (date) => {
   return m.isValid() ? m.tz("Asia/Kolkata").format("DDMMYYYY") : "";
 };
 
-// CSV cell escaper according to CDSL UDiFF specifications (strips commas and newlines inside cell values)
+// CSV cell escaper according to CDSL UDiFF specifications (strips commas, newlines, and special characters)
 export const escapeCsvCell = (val) => {
   if (val === undefined || val === null) return "";
   const str = String(val);
   if (/^\s+$/.test(str)) {
     return str;
   }
-  return str.trim().replace(/[\r\n]+/g, " ").replace(/,/g, " ");
+  return str
+    .trim()
+    .replace(/[\r\n]+/g, " ")
+    .replace(/[#;%&\\]/g, " ")
+    .replace(/,/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 };
 
 // ============================================
@@ -184,8 +190,10 @@ export const generateUDiFFCSV = (userData, config, options = {}) => {
 
   const cleanAddrLine = (s) => String(s || "")
     .replace(/^(S\/O|D\/O|W\/O|C\/O|H\/O|son of|daughter of|wife of)[:\s]+/gi, "")
+    .replace(/[#;%&\\]/g, " ")
     .replace(/,/g, " ")
     .replace(/[\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
 
   let globalSrNo = 1;
@@ -586,10 +594,14 @@ export const generateBOSetupFile = (userData, config) => {
     const occupationCode = mapOccupationToCdsl(user.occupationType || user.occupation);
     const stateCode = mapStateToCdsl(user.permAddress?.state || user.address?.state, user.permAddress?.stateCode || user.address?.stateCode);
 
-    // Strip Aadhaar-style relationship prefixes (S/O:, D/O:, W/O:, C/O:, H/O:) from address lines
+    // Strip Aadhaar-style relationship prefixes (S/O:, D/O:, W/O:, C/O:, H/O:) and special chars from address lines
     const cleanAddr = (addr) => {
       if (!addr) return "";
-      return String(addr).replace(/^(S\/O|D\/O|W\/O|C\/O|H\/O|son of|daughter of|wife of)[:\s]+/gi, "").trim();
+      return String(addr)
+        .replace(/^(S\/O|D\/O|W\/O|C\/O|H\/O|son of|daughter of|wife of)[:\s]+/gi, "")
+        .replace(/[#;%&\\]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
     };
     // Truncate to CDSL field length limits
     const trunc = (s, len) => String(s || "").substring(0, len).trim();
@@ -750,9 +762,12 @@ export const encryptCdslBuffer = async (buffer, aesKey = "", options = {}) => {
     console.log(`🔒 [CDSL] ✅ Encrypted via Windows Encrypt Service (${buffer.length} -> ${encryptedBuffer.length} bytes)`);
     return encryptedBuffer;
   } catch (err) {
+    const isConnRefused = err.code === "ECONNREFUSED" || err.message?.includes("ECONNREFUSED");
     const errMsg = err.response
       ? `Windows Encrypt Service returned ${err.response.status}: ${Buffer.isBuffer(err.response.data) ? err.response.data.toString("utf8").substring(0, 200) : JSON.stringify(err.response.data)}`
-      : `Failed to connect to Windows Encrypt Service at ${encryptServiceUrl}: ${err.message}`;
+      : isConnRefused
+        ? `CDSL Windows Encrypt Service at ${encryptServiceUrl} is offline (ECONNREFUSED). Please ensure the encryption proxy service on port 9020 is running.`
+        : `Failed to connect to Windows Encrypt Service at ${encryptServiceUrl}: ${err.message}`;
 
     console.error("💥 [CDSL] Remote Encryption Error:", errMsg);
     throw new Error(`CDSL Remote Encryption Error: ${errMsg}`);

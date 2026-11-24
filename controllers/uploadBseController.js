@@ -140,9 +140,11 @@ export const uploadBse = async (req, res) => {
     }
 
     // Helper to sanitize and format address for BSE UCC V5
+    // Removes special characters and strips care-of prefixes (D/O, S/O, C/O, W/O etc.)
     const cleanBseText = (val) => {
       if (!val) return "";
       return String(val)
+        .replace(/^(S\/O|C\/O|D\/O|W\/O|H\/O|F\/O|M\/O)[:\s]+[^,\n]*(,\s*)?/i, "")
         .replace(/[#;%&\\]/g, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -201,7 +203,7 @@ export const uploadBse = async (req, res) => {
 
           DEPOSITORYNAME1: "CDSL", // CDSL / NSDL
           DEMANTID1: null,
-          DEPOSITORYPARTICIPANT1: "LAKSHMISHREE INVESTMENT & SECURITIES PVT LTD",
+          DEPOSITORYPARTICIPANT1: "LAKSHMISHREE INVESTMENT AND SECURITIES PVT LTD",
           DEPOSITORYNAME2: null,
           DEMANTID2: null,
           DEPOSITORYPARTICIPANT2: null,
