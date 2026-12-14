@@ -20,6 +20,7 @@ import {
   getFileBufferFromMinio,
   deleteFromMinio,
 } from "../utils/minioClient.js";
+import { maskAadhaarNumber } from "../utils/aadhaar.js";
 import { encryptPayload, decryptPayload } from "../utils/camsEncryption.js";
 import { sendEmailWithFallback } from "../utils/mailHelper.js";
 
@@ -321,6 +322,20 @@ const submitManualKyc = async (req, res) => {
           addressProofType,
           addressProofNumber,
         } = req.body;
+        const normalizedAddressProofType = String(addressProofType || "")
+          .trim()
+          .toLowerCase();
+        const normalizedAddressProofNumber = String(addressProofNumber || "")
+          .trim();
+        const aadhaarAddressProofNumber =
+          normalizedAddressProofType === "aadhaar"
+            ? normalizedAddressProofNumber.replace(/\s/g, "")
+            : normalizedAddressProofNumber;
+        const maskedAadhaarNumber =
+          normalizedAddressProofType === "aadhaar"
+            ? maskAadhaarNumber(aadhaarAddressProofNumber)
+            : null;
+
         if (
           !prefix ||
           !gender ||
@@ -328,10 +343,18 @@ const submitManualKyc = async (req, res) => {
           !city ||
           !state ||
           !pincode ||
-          !addressProofType ||
-          !addressProofNumber
+          !normalizedAddressProofType ||
+          !normalizedAddressProofNumber
         ) {
           return res.status(400).json({ message: "Missing required fields" });
+        }
+        if (
+          normalizedAddressProofType === "aadhaar" &&
+          !maskedAadhaarNumber
+        ) {
+          return res
+            .status(400)
+            .json({ message: "Aadhaar number must contain exactly 12 digits" });
         }
 
         // Handle req.user being an object or a primitive
@@ -354,7 +377,7 @@ const submitManualKyc = async (req, res) => {
 
         if (
           hasNewAddressFront &&
-          addressProofType !== "driving_license" &&
+          normalizedAddressProofType !== "driving_license" &&
           !hasNewAddressBack
         ) {
           return res
@@ -369,7 +392,7 @@ const submitManualKyc = async (req, res) => {
               .json({ message: "Address proof file missing" });
           }
           if (
-            addressProofType !== "driving_license" &&
+            normalizedAddressProofType !== "driving_license" &&
             !user.addressProof?.backImage
           ) {
             return res
@@ -431,17 +454,19 @@ const submitManualKyc = async (req, res) => {
           }
 
           const nextAddressProof = user.addressProof || {};
-          nextAddressProof.type = addressProofType;
+          nextAddressProof.type = normalizedAddressProofType;
           nextAddressProof.number =
-            addressProofType === "aadhaar" && addressProofNumber.length === 12
-              ? "XXXXXXXX" + addressProofNumber.slice(-4)
-              : addressProofNumber;
+            maskedAadhaarNumber || normalizedAddressProofNumber;
           nextAddressProof.frontImage = frontKey;
           nextAddressProof.backImage = backKey;
           nextAddressProof.mergedPdf = null;
           nextAddressProof.verificationStatus = "pending";
           nextAddressProof.uploadedAt = getISTDate(new Date());
           user.addressProof = nextAddressProof;
+        } else {
+          user.addressProof.type = normalizedAddressProofType;
+          user.addressProof.number =
+            maskedAadhaarNumber || normalizedAddressProofNumber;
         }
 
         if (hasNewPan) {
@@ -465,10 +490,7 @@ const submitManualKyc = async (req, res) => {
           user.PAN_file = panKey;
         }
 
-        user.aadhaar_number =
-          addressProofType === "aadhaar" && addressProofNumber.length === 12
-            ? "XXXXXXXX" + addressProofNumber.slice(-4)
-            : " ";
+        user.aadhaar_number = maskedAadhaarNumber;
         user.address = {
           addressLine1: line1,
           addressLine2: line2 || "",
