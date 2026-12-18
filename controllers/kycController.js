@@ -646,6 +646,7 @@ const checkPAN = async (req, res) => {
           message: `You have exceeded the maximum attempts allowed within 30 minutes. Please try again in ${remainingTime} minute${
             remainingTime > 1 ? "s" : ""
           }.`,
+          allowManualFallback: true,
         });
       }
       if (timeSinceLastCall < fiveMinutePeriod) {
@@ -657,23 +658,17 @@ const checkPAN = async (req, res) => {
             message: `You have exceeded the maximum attempts allowed within 5 minutes. Please try again in ${remainingTime} minute${
               remainingTime > 1 ? "s" : ""
             }.`,
+            allowManualFallback: true,
           });
         }
       }
       // Check for spam protection limit
       if (user.panApiCallCount >= nineAttemptsLimit) {
-        return res
-          .status(429)
-          .json({ message: `You have exceeded the maximum attempts allowed.` });
+        return res.status(429).json({
+          message: `You have exceeded the maximum attempts allowed.`,
+          allowManualFallback: true,
+        });
       }
-      // Increment the count if within limits
-      user.panApiCallCount += 1;
-      user.lastPanApiCallTime = currentTime;
-      await user.save();
-    } else {
-      user.panApiCallCount = 1;
-      user.lastPanApiCallTime = currentTime;
-      await user.save();
     }
 
     // Proceed with the PAN verification API call
@@ -699,6 +694,8 @@ const checkPAN = async (req, res) => {
       // Parse API response
       const panVerificationData = await response.json();
 
+      user.panApiCallCount = (user.panApiCallCount || 0) + 1;
+      user.lastPanApiCallTime = currentTime;
       // Update user with PAN details
       user.panDetails = panVerificationData.result;
       await user.save();
@@ -709,7 +706,12 @@ const checkPAN = async (req, res) => {
         panDetails: panVerificationData,
       });
     } else {
-      const errorData = await response.json();
+      let errorData = {};
+      try {
+        errorData = await response.json();
+      } catch {
+        errorData = { message: "Upstream PAN verification error" };
+      }
       switch (response.status) {
         case 200:
           return res.status(200).json({
@@ -717,33 +719,39 @@ const checkPAN = async (req, res) => {
             panDetails: errorData,
           });
         case 400:
-          user.panApiCallCount += 1;
+          user.panApiCallCount = (user.panApiCallCount || 0) + 1;
           user.lastPanApiCallTime = currentTime;
           await user.save();
-          return res
-            .status(400)
-            .json({ message: errorData.message || "Invalid PAN number" });
+          return res.status(400).json({
+            message: errorData.message || "Invalid PAN number",
+          });
         case 401:
-          return res.status(401).json({
-            message:
-              errorData.message || "Unauthorized: Invalid token or API key",
+        case 403:
+          return res.status(response.status).json({
+            message: "PAN verification service unavailable. Please enter PAN details manually.",
+            error: errorData,
+            allowManualFallback: true,
           });
         case 404:
-          user.panApiCallCount += 1;
+          user.panApiCallCount = (user.panApiCallCount || 0) + 1;
           user.lastPanApiCallTime = currentTime;
           await user.save();
-          return res
-            .status(404)
-            .json({ message: errorData.message || "PAN Number not found" });
+          return res.status(404).json({
+            message: errorData.message || "PAN Number not found",
+            allowManualFallback: true,
+          });
         case 409:
           return res.status(409).json({
             message:
               "Upstream error: " + (errorData.message || "Error from upstream"),
+            allowManualFallback: true,
           });
         default:
-          return res
-            .status(response.status)
-            .json({ message: "PAN verification failed", error: errorData });
+          return res.status(response.status).json({
+            message: "PAN verification failed",
+            error: errorData,
+            allowManualFallback: true,
+          });
       }
     }
   } catch (error) {
@@ -751,6 +759,7 @@ const checkPAN = async (req, res) => {
     res.status(500).json({
       message: "Internal server error during PAN verification",
       error: error.message,
+      allowManualFallback: true,
     });
   }
 };
@@ -778,7 +787,22 @@ const confirmPAN = async (req, res) => {
       return res.status(404).json({ message: "User not found" });
     }
 
-    const panToVerify = user.panDetails?.number || user.PAN;
+    const { panData, isManual } = req.body || {};
+    const useManualEntry = Boolean(isManual) || !user.panDetails?.number;
+
+    const panToVerify = useManualEntry
+      ? String(panData?.number || panData?.panNumber || user.PAN || "")
+          .trim()
+          .toUpperCase()
+      : user.panDetails?.number || user.PAN;
+
+    if (!panToVerify || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(panToVerify)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid 10-character PAN number is required.",
+      });
+    }
+
     if (panToVerify) {
       const panExistsInSharePro = await checkShareProPan(panToVerify);
       if (panExistsInSharePro) {
@@ -788,6 +812,126 @@ const confirmPAN = async (req, res) => {
             "An account already exists with this PAN number. Please use another PAN number.",
         });
       }
+    }
+
+    if (useManualEntry) {
+      const rawName = String(panData?.name || "").trim();
+      const rawFatherName = String(panData?.fatherName || "").trim();
+      const rawDob = String(panData?.dateOfBirth || "").trim();
+      const rawGender = String(panData?.gender || "male").trim().toLowerCase();
+
+      if (!rawName || rawName.length < 2) {
+        return res.status(400).json({
+          success: false,
+          message: "Full name as per PAN is required.",
+        });
+      }
+      if (!rawFatherName || rawFatherName.length < 2) {
+        return res.status(400).json({
+          success: false,
+          message: "Father's name is required.",
+        });
+      }
+      if (!rawDob) {
+        return res.status(400).json({
+          success: false,
+          message: "Date of birth is required.",
+        });
+      }
+
+      // Accept YYYY-MM-DD (date input) or DD-MM-YYYY / DD/MM/YYYY
+      let parsedDob;
+      let dobDDMMYYYY = "";
+      if (/^\d{4}-\d{2}-\d{2}$/.test(rawDob)) {
+        const [year, month, day] = rawDob.split("-");
+        parsedDob = new Date(`${year}-${month}-${day}`);
+        dobDDMMYYYY = `${day}-${month}-${year}`;
+      } else if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(rawDob)) {
+        const [day, month, year] = rawDob.split(/[-/]/);
+        parsedDob = new Date(`${year}-${month}-${day}`);
+        dobDDMMYYYY = `${day}-${month}-${year}`;
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid date of birth format.",
+        });
+      }
+
+      if (isNaN(parsedDob.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid date of birth.",
+        });
+      }
+
+      // Ensure applicant is at least 18 years old
+      const ageCutoff = new Date();
+      ageCutoff.setFullYear(ageCutoff.getFullYear() - 18);
+      if (parsedDob > ageCutoff) {
+        return res.status(400).json({
+          success: false,
+          message: "Applicant must be at least 18 years old.",
+        });
+      }
+
+      const normalizedGender = ["male", "female", "transgender"].includes(rawGender)
+        ? rawGender
+        : "male";
+
+      const {
+        fullName,
+        firstName,
+        middleName,
+        lastName,
+      } = extractNameParts(rawName.toUpperCase());
+
+      const {
+        fullName: fatherFullName,
+        firstName: fatherFirstName,
+        middleName: fatherMiddleName,
+        lastName: fatherLastName,
+      } = extractNameParts(rawFatherName.toUpperCase());
+
+      user.panDetails = {
+        number: panToVerify,
+        name: fullName,
+        firstName,
+        middleName,
+        lastName,
+        fatherName: fatherFullName,
+        gender: normalizedGender.toUpperCase(),
+        dateOfBirth: dobDDMMYYYY,
+        source: "manual",
+      };
+
+      user.max_step_completed = 2;
+      user.panConfirmed = true;
+      user.PAN = panToVerify;
+      user.name = { fullName, firstName, middleName, lastName };
+      user.fatherName = {
+        fullName: fatherFullName,
+        firstName: fatherFirstName,
+        middleName: fatherMiddleName,
+        lastName: fatherLastName,
+      };
+      user.gender = normalizedGender;
+      if (!user.prefix) {
+        if (user.gender === "male") user.prefix = "MR";
+        else if (user.gender === "female") user.prefix = "MRS";
+      }
+      user.dateOfBirth = parsedDob;
+      user.pan_source = user.pan_source || "manual";
+      user.panVerificationDetails = {
+        verifiedAt: getISTDate(new Date()),
+        status: "Manual",
+        details: { source: "manual" },
+      };
+      user.userStatus = "pending";
+      await user.save();
+
+      return res
+        .status(200)
+        .json({ success: true, message: "PAN confirmed successfully" });
     }
 
     //Update step
@@ -816,7 +960,7 @@ const confirmPAN = async (req, res) => {
       lastName: fatherLastName,
     };
 
-    user.gender = user.panDetails.gender.toLowerCase();
+    user.gender = (user.panDetails.gender || "male").toLowerCase();
     if (!user.prefix) {
       if (user.gender === "male") user.prefix = "MR";
       else if (user.gender === "female") user.prefix = "MRS";
@@ -908,7 +1052,16 @@ const extractionPAN = async (req, res) => {
       body: JSON.stringify(requestData),
     });
 
-    const panVerificationData = await response.json();
+    const panVerificationData = await response.json().catch(() => ({}));
+    if (!response.ok || !panVerificationData?.result?.number) {
+      return res.status(response.ok ? 422 : response.status).json({
+        success: false,
+        message:
+          panVerificationData?.error?.message ||
+          panVerificationData?.message ||
+          "PAN extraction service unavailable. Please enter PAN details manually.",
+      });
+    }
     const pan_result = panVerificationData.result;
 
     console.log("pan_result", pan_result);
