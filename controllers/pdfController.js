@@ -16,6 +16,7 @@ import {
   getFileBufferFromMinio,
   deleteFromMinio,
 } from "../utils/minioClient.js";
+import { getUserAadhaarLast4 } from "../utils/aadhaar.js";
 import { assignDpId, assignClientCode } from "./kycController.js";
 import { flattenPdfDocument } from "../utils/flattenPdf.js";
 
@@ -1270,6 +1271,9 @@ export const fillAnnexureJ = async (req, res) => {
       month: "2-digit",
       year: "numeric",
     }).format(new Date());
+    const aadhaarLast4 = getUserAadhaarLast4(user);
+    const isAadhaarAddressProof =
+      String(user.addressProof?.type || "").trim().toLowerCase() === "aadhaar";
 
     const templatePath = path.join(__dirname, "../assets/Annexure J.pdf");
     const pdfBytes = await fs.readFile(templatePath);
@@ -1368,10 +1372,10 @@ export const fillAnnexureJ = async (req, res) => {
       statusPIO: false,
 
       // Proof of Identity (Aadhaar as primary)
-      // poiAadhaarTick: !!user.aadhaar_number,
-      // poiAadhaarLast4: user.aadhaar_number ? user.aadhaar_number.slice(-4) : '',
+      // Temporarily populate Page 1 as requested, including PAN-present cases.
+      poiAadhaarTick: Boolean(aadhaarLast4),
+      poiAadhaarLast4: aadhaarLast4,
       // Other POI fields explicitly blank
-      poiAadhaarTick: "",
       poiPassportNo: "",
       poiVoterTick: false,
       poiVoterNo: "",
@@ -1421,8 +1425,8 @@ export const fillAnnexureJ = async (req, res) => {
       addrTypeOther: false,
 
       // Proof of Address
-      poaAadhaarTick: !!user.aadhaar_number,
-      poaAadhaarLast4: user.aadhaar_number ? user.aadhaar_number.slice(-4) : "",
+      poaAadhaarTick: isAadhaarAddressProof && Boolean(aadhaarLast4),
+      poaAadhaarLast4: isAadhaarAddressProof ? aadhaarLast4 : "",
       // Other POA fields explicitly blank
       poaPassportTick: false,
       poaPassportNo: "",
